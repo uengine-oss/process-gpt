@@ -154,3 +154,69 @@ async def test_retitle_reports_a_row_that_was_renamed_meanwhile(monkeypatch):
     monkeypatch.setattr(store.httpx, "AsyncClient",
                         lambda **kw: real(transport=httpx.MockTransport(lambda req: httpx.Response(200, json=[])), **kw))
     assert await store.retitle("t1", "u1", "c1", "모델 제목", only_if="첫 줄") is False
+
+
+async def test_the_routing_key_is_not_sent_to_an_endpoint_of_the_titles_own(monkeypatch):
+    seen = fake_llm(monkeypatch, answer('{"title": "견적 회신"}'))
+    t = titler(TITLE_LLM_BASE_URL="http://elsewhere/v1")
+    assert await t.write("견적서 회신 메일 써줘") == "견적 회신"
+    assert str(seen[0].url) == "http://elsewhere/v1/chat/completions" and "decide-key" not in seen[0].headers["authorization"]
+
+
+def test_the_proxy_endpoint_goes_with_the_proxy_key():
+    t = T.from_env({"LLM_PROXY_URL": "http://proxy/v1", "LLM_PROXY_API_KEY": "proxy-key", "DECIDE_LLM_API_KEY": "decide-key"})
+    assert (t.llm.base_url, t.llm.api_key) == ("http://proxy/v1", "proxy-key")
+
+
+@pytest.mark.parametrize("env", [{}, {"DECIDE_LLM_API_KEY": "k", "OPENAI_API_KEY": "k2"}, {"TITLE_LLM_API_KEY": "k"}])
+def test_no_endpoint_means_no_titles(env):
+    # never a public default endpoint with whatever key is set
+    assert not T.from_env(env).enabled
+
+
+def rest(monkeypatch, replies):
+    """Supabase REST answering ``replies`` in order; the requests are recorded in the returned list."""
+    seen = []
+    real = httpx.AsyncClient
+
+    def handler(req):
+        seen.append(req)
+        return replies.pop(0)
+    monkeypatch.setattr(store.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setenv("SUPABASE_URL", "http://db")
+    return seen
+
+
+async def touch(title="첫 줄"):
+    return await store.touch("t1", "u1", "c1", title=title, summary="최근 요청: …", gist="출장")
+
+
+async def test_a_turn_in_an_existing_conversation_keeps_its_title(monkeypatch):
+    seen = rest(monkeypatch, [httpx.Response(200, json=[{"conversation_id": "c1"}])])
+    assert await touch("옛 첫 줄") is False
+    (req,) = seen
+    q = dict(req.url.params)
+    assert req.method == "PATCH" and (q["tenant_id"], q["user_id"], q["conversation_id"]) == ("eq.t1", "eq.u1", "eq.c1")
+    sent = json.loads(req.content)
+    assert "title" not in sent and sent["summary"] == "최근 요청: …" and sent["gist"] == "출장"
+
+
+async def test_the_turn_that_creates_the_row_gives_it_its_title(monkeypatch):
+    seen = rest(monkeypatch, [httpx.Response(200, json=[]), httpx.Response(201, json=[{"conversation_id": "c1"}])])
+    assert await touch("부산 출장 숙소 예약") is True
+    _patch, post = seen
+    assert post.method == "POST" and json.loads(post.content)["title"] == "부산 출장 숙소 예약"
+    assert "resolution=ignore-duplicates" in post.headers["prefer"]
+    assert dict(post.url.params)["on_conflict"] == "tenant_id,user_id,conversation_id"
+
+
+async def test_a_row_another_writer_created_in_between_is_updated_without_its_title(monkeypatch):
+    seen = rest(monkeypatch, [httpx.Response(200, json=[]), httpx.Response(201, json=[]),
+                              httpx.Response(200, json=[{"conversation_id": "c1"}])])
+    assert await touch() is False
+    assert [r.method for r in seen] == ["PATCH", "POST", "PATCH"] and "title" not in json.loads(seen[2].content)
+
+
+async def test_a_failed_write_is_none(monkeypatch):
+    rest(monkeypatch, [httpx.Response(500, text="down")])
+    assert await touch() is None

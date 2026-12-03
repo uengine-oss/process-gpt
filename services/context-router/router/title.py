@@ -11,8 +11,9 @@ It is written once, when the conversation's row is created; a title that is no l
 another writer changed it) is never replaced.
 
   TITLE_LLM_MODEL     the model, default ``frentis-ai-model``; ``off`` turns titles off
-  TITLE_LLM_BASE_URL  defaults to DECIDE_LLM_BASE_URL (then LLM_PROXY_URL), as the routing decision does
-  TITLE_LLM_API_KEY   defaults to DECIDE_LLM_API_KEY (then LLM_PROXY_API_KEY, OPENAI_API_KEY)
+  TITLE_LLM_BASE_URL  defaults to DECIDE_LLM_BASE_URL, then LLM_PROXY_URL; with none of the three titles are off
+  TITLE_LLM_API_KEY   the key for that endpoint; the routing's key (DECIDE_LLM_API_KEY, then LLM_PROXY_API_KEY) only when
+                      the endpoint is the routing's too — never sent to an endpoint of the title's own
   TITLE_LLM_TIMEOUT   seconds, default 3
 """
 from __future__ import annotations
@@ -152,7 +153,17 @@ def from_env(env=os.environ) -> Titler:
     model = (env.get("TITLE_LLM_MODEL") or DEFAULT_MODEL).strip()
     if model.lower() == "off":
         return Titler(None)
-    base = env.get("TITLE_LLM_BASE_URL") or env.get("DECIDE_LLM_BASE_URL") or env.get("LLM_PROXY_URL") or "https://api.openai.com/v1"
-    key = env.get("TITLE_LLM_API_KEY") or env.get("DECIDE_LLM_API_KEY") or env.get("LLM_PROXY_API_KEY") or env.get("OPENAI_API_KEY", "")
+    # each endpoint with its own key: the routing's key goes only where the routing's requests go
+    if env.get("TITLE_LLM_BASE_URL"):
+        base, key = env["TITLE_LLM_BASE_URL"], env.get("TITLE_LLM_API_KEY", "")
+    elif env.get("DECIDE_LLM_BASE_URL"):
+        base = env["DECIDE_LLM_BASE_URL"]
+        key = env.get("TITLE_LLM_API_KEY") or env.get("DECIDE_LLM_API_KEY") or env.get("LLM_PROXY_API_KEY", "")
+    elif env.get("LLM_PROXY_URL"):
+        base, key = env["LLM_PROXY_URL"], env.get("TITLE_LLM_API_KEY") or env.get("LLM_PROXY_API_KEY", "")
+    else:
+        # no endpoint configured: no title (never a public default with whatever key happens to be set)
+        logger.info("titles off: no TITLE_LLM_BASE_URL / DECIDE_LLM_BASE_URL / LLM_PROXY_URL")
+        return Titler(None)
     timeout = float(env.get("TITLE_LLM_TIMEOUT") or 3)
     return Titler(_ChatLLM(base, key, model, timeout=timeout), timeout=timeout)

@@ -52,7 +52,17 @@
 
 ### Requirement: 그사이 바뀐 제목은 덮어쓰지 않는다
 
-답이 끝날 때 제목이 아직 오지 않아 대화가 첫 줄을 제목으로 기록되었다면, 그 대화의 제목이 아직 그 첫 줄일 때만 늦게 온 제목으로 바꿔야 한다(SHALL). 그사이 사람이나 다른 기록자가 제목을 바꿨으면 늦게 온 제목은 버린다(MUST). 제목을 바꿀 때 대화의 활동 시각(`updated_at`)과 요약은 바꾸지 않는다.
+제목은 대화 행을 처음 만들 때만 써야 하며, 기존 행에 턴을 기록할 때는 제목을 바꾸지 않아야 한다(MUST). 응답이 끝날 때 제목이 아직 도착하지 않아 대화의 첫 줄이 제목으로 기록되었다면, 그 대화의 제목이 여전히 첫 줄일 때만 늦게 온 제목으로 바꿔야 한다(SHALL). 그사이 사람이나 다른 기록자가 제목을 바꿨다면 늦게 온 제목은 버린다(MUST). 제목을 바꿀 때 대화의 활동 시각(`updated_at`)과 요약은 바꾸지 않는다.
+
+#### Scenario: 이어지는 턴이 이전 제목으로 되돌리지 않는다
+
+- **WHEN** 대화의 첫 줄이 제목으로 기록된 뒤 모델이 만든 제목으로 바뀌었고, 그 전에 읽은 후보(이전 첫 줄 제목)를 바탕으로 다음 턴이 기록된다
+- **THEN** 다음 턴은 그 대화의 요약 · 요지 · 활동 시각만 바꾸고, 제목은 모델이 만든 제목으로 유지된다
+
+#### Scenario: 라우팅이 제목 없이 끝났지만 행이 이미 있다
+
+- **WHEN** 후보가 없어 사람이 있던 대화를 「새 주제」로 두었거나 머문 대화의 행을 읽지 못했지만, 그 대화의 행이 이미 있다
+- **THEN** 그 대화의 제목은 바뀌지 않고, 모델에 제목을 요청하지 않는다
 
 #### Scenario: 제목이 오기 전에 제목이 바뀌었다
 
@@ -61,12 +71,22 @@
 
 ### Requirement: 제목 모델은 라우팅 모델과 따로 정한다
 
-제목을 짓는 모델은 `TITLE_LLM_MODEL`(기본 `frentis-ai-model`)로 정하고, 엔드포인트와 키는 `TITLE_LLM_BASE_URL` · `TITLE_LLM_API_KEY`가 없으면 라우팅 판단에 쓰는 `DECIDE_LLM_BASE_URL` · `DECIDE_LLM_API_KEY`를 따라야 한다(SHALL). `TITLE_LLM_MODEL=off`이면 모델을 호출하지 않고 첫 줄을 제목으로 쓴다(MUST).
+제목을 생성하는 모델은 `TITLE_LLM_MODEL`(기본 `frentis-ai-model`)로 정하고, `TITLE_LLM_BASE_URL` · `TITLE_LLM_API_KEY`가 없으면 엔드포인트와 키는 라우팅 판단에 쓰는 `DECIDE_LLM_BASE_URL` · `DECIDE_LLM_API_KEY`를 따라야 한다(SHALL). `TITLE_LLM_BASE_URL`을 따로 설정하면 해당 엔드포인트에는 `TITLE_LLM_API_KEY`만 보내고 라우팅 키는 보내지 않아야 한다(MUST). 엔드포인트가 하나도 설정되지 않았거나 `TITLE_LLM_MODEL=off`이면 모델을 호출하지 않고 첫 줄을 제목으로 쓴다(MUST).
 
 #### Scenario: 라우팅 모델만 바꾼다
 
 - **WHEN** 운영자가 `DECIDE_LLM_MODEL`을 `claude-sonnet-5-5`로 바꾸고 `TITLE_LLM_MODEL`은 설정하지 않는다
 - **THEN** 라우팅은 바뀐 모델로 판단하고, 제목은 같은 엔드포인트와 키를 사용하는 `frentis-ai-model`이 짓는다
+
+#### Scenario: 제목 요청만 다른 엔드포인트로 보낸다
+
+- **WHEN** 운영자가 `TITLE_LLM_BASE_URL`만 다른 주소로 설정하고 `TITLE_LLM_API_KEY`는 설정하지 않는다
+- **THEN** 제목 요청은 해당 주소로 전송되며, 라우팅 키(`DECIDE_LLM_API_KEY`)는 포함되지 않는다
+
+#### Scenario: 엔드포인트가 없다
+
+- **WHEN** `TITLE_LLM_BASE_URL` · `DECIDE_LLM_BASE_URL` · `LLM_PROXY_URL`이 모두 비어 있다
+- **THEN** 제목을 생성하지 않고 첫 줄을 제목으로 쓰며, 공개 기본 주소로 요청을 보내지 않는다
 
 #### Scenario: 제목을 끈다
 
