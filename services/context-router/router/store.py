@@ -87,3 +87,20 @@ async def touch(tenant_id: str, user_id: str, conversation_id: str, *, title: st
             r.raise_for_status()
     except Exception as exc:  # noqa: BLE001
         logger.warning("context_threads write failed: %s", exc)
+
+
+async def retitle(tenant_id: str, user_id: str, conversation_id: str, title: str, *, only_if: str) -> bool:
+    """Give the conversation ``title`` while its title is still ``only_if`` (the first line the router wrote when it created
+    the row): a title changed meanwhile — by a person or another writer — is kept. Its activity time is not touched.
+    True when the row was changed."""
+    url, h = _rest()
+    try:
+        async with httpx.AsyncClient(timeout=5) as c:
+            r = await c.patch(f"{url}/context_threads", headers={**h, "Prefer": "return=representation"}, params={
+                "tenant_id": f"eq.{tenant_id}", "user_id": f"eq.{user_id}", "conversation_id": f"eq.{conversation_id}",
+                "title": f"eq.{only_if[:120]}", "select": "conversation_id"}, json={"title": title[:120]})
+            r.raise_for_status()
+            return bool(r.json())
+    except Exception as exc:  # noqa: BLE001 - the first line stays
+        logger.warning("context_threads retitle failed: %s", exc)
+        return False

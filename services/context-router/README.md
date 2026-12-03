@@ -26,6 +26,20 @@ JUDGE_MODEL=Qwen/Qwen3-4B-Instruct-2507 JUDGE_PERMUTATIONS=2 .venv-judge/bin/pyt
 
 `EMBED_MODEL=BAAI/bge-m3` 을 함께 주면 같은 서버가 OpenAI 형식 `POST /embeddings` 도 제공한다(후보 좁히기용, `ROUTER_EMBED_URL=http://localhost:8896`).
 
+## 대화 제목
+라우터가 대화를 처음 기록할 때(새 주제로 판단한 대화, 또는 기록이 없던 대화에 머문 경우) 모델이 첫 메시지를 바탕으로 제목을 한 번 짓는다(`router/title.py`). 사람이 쓴 언어로 일과 대상을 담아 30자 안팎의 명사구로 짓고, 따옴표 · 이모지 · 마침표는 넣지 않는다. 이어지는 메시지로는 제목을 바꾸지 않는다.
+- 라우팅 판단이 끝난 뒤 에이전트가 답하는 동안 제목을 따로 요청하므로 라우팅 이벤트와 답을 늦추지 않는다. 답이 끝났을 때 제목이 와 있으면 그 제목으로 기록하고, 아직 오지 않았으면 첫 줄(60자)로 기록한다. 응답이 끝난 뒤 제목이 오면 그 대화의 제목이 아직 그 첫 줄일 때만 바꾼다(그사이 바뀐 제목은 그대로 두고, 활동 시각도 바꾸지 않는다).
+- 실패하거나 `TITLE_LLM_TIMEOUT`을 넘기면 지금처럼 첫 줄이 제목으로 남는다.
+
+| 설정 | 기본값 | 설명 |
+|---|---|---|
+| `TITLE_LLM_MODEL` | `frentis-ai-model` | 제목을 짓는 모델. `off`로 설정하면 끈다(첫 줄 제목). 라우팅 모델(`DECIDE_LLM_MODEL`)과는 따로 정한다 |
+| `TITLE_LLM_BASE_URL` | `DECIDE_LLM_BASE_URL` | OpenAI 형식의 엔드포인트(없으면 `LLM_PROXY_URL`) |
+| `TITLE_LLM_API_KEY` | `DECIDE_LLM_API_KEY` | 키(없으면 `LLM_PROXY_API_KEY`, `OPENAI_API_KEY`) |
+| `TITLE_LLM_TIMEOUT` | `3` | 제목을 기다리는 최대 시간(초) |
+
+`frentis-ai-model`을 기본값으로 정한 근거: 대화 44개를 블라인드 방식으로 1~5점 채점한 비교에서 첫 줄 제목은 3.0점, 모델 제목은 4.5~4.75점이었다. frentis는 4.59점 · 약 256ms이며 추가 비용이 없다. 스펙 변경: `openspec/changes/context-router-conversation-titles`.
+
 ## 맥락이 많을 때
 판단 모델에는 대화 이력이 아니라 후보 6개 이하의 짧은 설명만 간다(`router/select.py`).
 - 저장소: 30일 넘게 잠든 맥락 제외(`ROUTER_DORMANT_DAYS`), 최근 200개(`ROUTER_SCAN`) + 메시지 단어로 제목·요지 검색
